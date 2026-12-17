@@ -27,8 +27,8 @@ try {
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
-    width: 780,
-    height: 720,
+    width: 920,
+    height: 760,
     useContentSize: true,
     resizable: false,
     maximizable: false,

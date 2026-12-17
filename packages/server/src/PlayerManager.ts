@@ -4,7 +4,7 @@
  * Responsabilité unique (SRP) : ajouter, retirer et mettre à jour les joueurs.
  */
 
-import { PlayerState, Position, Direction } from '@bomberman-arena/shared';
+import { PlayerState, Position, Direction, CharacterGender } from '@bomberman-arena/shared';
 import { SPAWN_POSITIONS, MAX_PLAYERS, MAX_PLAYER_NAME_LENGTH } from '@bomberman-arena/shared';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -19,9 +19,14 @@ export class PlayerManager {
    * Ajoute un nouveau joueur à la partie.
    * @param playerName Nom choisi par le joueur.
    * @param isHost Indique si le joueur est l'hôte (connecté via localhost).
+   * @param character Personnage imposé (mode développeur), sinon tiré au hasard.
    * @returns L'état initial du joueur, ou null si la partie est pleine.
    */
-  addPlayer(playerName: string, isHost: boolean = false): PlayerState | null {
+  addPlayer(
+    playerName: string,
+    isHost: boolean = false,
+    character?: CharacterGender
+  ): PlayerState | null {
     if (this.players.size >= MAX_PLAYERS) {
       return null;
     }
@@ -32,6 +37,7 @@ export class PlayerManager {
     const player: PlayerState = {
       id,
       name: name || `JOUEUR ${spawnIndex + 1}`,
+      character: character ?? (Math.random() < 0.5 ? 'HOMME' : 'FEMME'),
       isHost,
       position: { ...SPAWN_POSITIONS[spawnIndex] },
       velocity: { x: 0, y: 0 },

@@ -101,7 +101,15 @@ wss.on('connection', (ws: WebSocket) => {
         if (clientMap.has(ws)) return;
 
         const isHost = !!message.payload.isHost;
-        const playerId = engine.addPlayer(message.payload.playerName, isHost);
+        const dev = message.payload.dev;
+
+        // Seul l'hôte (connexion locale) peut imposer la carte de la partie
+        if (isHost) {
+          engine.setForcedTheme(dev?.theme ?? null);
+          if (dev?.theme) console.log(` Mode développeur : carte imposée = ${dev.theme}`);
+        }
+
+        const playerId = engine.addPlayer(message.payload.playerName, isHost, dev?.character);
 
         if (!playerId) {
           sendToClient(ws, {

@@ -61,6 +61,12 @@ export const MAX_HP = 2;
 /** Invincibilité après un coup, pour ne perdre qu'un PV par explosion. */
 export const INVULNERABILITY_TICKS = Math.ceil(1500 / TICK_RATE_MS);
 
+/**
+ * Étalement (en cases) du tirage de la caisse unique autour du centre de la carte :
+ * elle tombe le plus souvent près du centre, rarement vers les bords.
+ */
+export const SPECIAL_CRATE_SPREAD = 2.2;
+
 /** Répartition des caisses : 1 spéciale garantie, 14 % de renforcées, le reste normales. */
 export const REINFORCED_CRATE_CHANCE = 0.14;
 

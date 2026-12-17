@@ -8,7 +8,7 @@
  * - Le serveur VALIDE, CALCULE et renvoie l'ÉTAT (ServerMessage)
  */
 
-import { Direction, GameState } from './types';
+import { CharacterGender, Direction, GameState } from './types';
 import { MapTheme } from './constants';
 
 // ─── Messages envoyés par le CLIENT au serveur ────────────────────────
@@ -27,10 +27,20 @@ export interface ClientPlaceBombMessage {
   type: 'CLIENT_PLACE_BOMB';
 }
 
+/**
+ * Options du mode développeur (partie personnalisée).
+ * - `theme` : carte imposée pour la prochaine manche (ignoré si le joueur n'est pas l'hôte)
+ * - `character` : personnage incarné (sinon tiré au hasard)
+ */
+export interface DevOptions {
+  theme?: MapTheme;
+  character?: CharacterGender;
+}
+
 /** Le joueur rejoint la partie. */
 export interface ClientJoinMessage {
   type: 'CLIENT_JOIN';
-  payload: { playerName: string; isHost?: boolean };
+  payload: { playerName: string; isHost?: boolean; dev?: DevOptions };
 }
 
 /** Le joueur est prêt à jouer. */

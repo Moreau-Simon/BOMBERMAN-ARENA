@@ -19,8 +19,12 @@ export type CellType = 0 | 1 | 2;
 export type GameMap = CellType[][];
 
 /** État d'un joueur, tel que transmis aux clients. */
+/** Personnage attribué au joueur : le sprite dépend aussi du thème de la carte. */
+export type CharacterGender = 'HOMME' | 'FEMME';
+
 export interface PlayerState {
   id: string;
+  character?: CharacterGender;
   name?: string;
   isHost?: boolean;
   position: Position;

@@ -5,10 +5,12 @@
  * tout message passe par `parseClientMessage` avant d'atteindre le moteur.
  */
 
-import { ClientMessage } from './protocol';
-import { Direction } from './types';
+import { ClientMessage, DevOptions } from './protocol';
+import { CharacterGender, Direction } from './types';
+import { MAP_THEMES, MapTheme } from './constants';
 
 const DIRECTIONS: Direction[] = ['UP', 'DOWN', 'LEFT', 'RIGHT'];
+const CHARACTERS: CharacterGender[] = ['HOMME', 'FEMME'];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -57,11 +59,24 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       if (typeof payload.playerName !== 'string') return null;
       if (payload.isHost !== undefined && typeof payload.isHost !== 'boolean') return null;
 
+      // Options développeur : toute valeur inconnue est ignorée, jamais rejetée
+      let dev: DevOptions | undefined;
+      if (isRecord(payload.dev)) {
+        dev = {};
+        if (MAP_THEMES.includes(payload.dev.theme as MapTheme)) {
+          dev.theme = payload.dev.theme as MapTheme;
+        }
+        if (CHARACTERS.includes(payload.dev.character as CharacterGender)) {
+          dev.character = payload.dev.character as CharacterGender;
+        }
+      }
+
       return {
         type: 'CLIENT_JOIN',
         payload: {
           playerName: payload.playerName,
           isHost: payload.isHost as boolean | undefined,
+          ...(dev ? { dev } : {}),
         },
       };
     }

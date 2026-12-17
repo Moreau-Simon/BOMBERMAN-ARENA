@@ -12,7 +12,7 @@
  */
 
 import { EventBus } from './EventBus';
-import { ClientMessage, ServerMessage, SERVER_PORT } from '@bomberman-arena/shared';
+import { ClientMessage, ServerMessage, DevOptions, SERVER_PORT } from '@bomberman-arena/shared';
 
 export class NetworkManager {
   private ws: WebSocket | null = null;
@@ -43,7 +43,7 @@ export class NetworkManager {
 
     // UI → Join
     this.eventBus.on('ui:play', (payload) => {
-      this.connect(payload.playerName, payload.serverIp);
+      this.connect(payload.playerName, payload.serverIp, payload.dev);
     });
 
     // Lobby → Ready
@@ -66,8 +66,9 @@ export class NetworkManager {
    * Établit la connexion WebSocket et envoie un message de join.
    * @param playerName Nom du joueur.
    * @param serverIp Adresse IP du serveur WebSocket (défaut: localhost).
+   * @param dev Options du mode développeur (carte et personnage au choix).
    */
-  connect(playerName: string, serverIp?: string): void {
+  connect(playerName: string, serverIp?: string, dev?: DevOptions): void {
     const rawHost = serverIp ? serverIp.trim() : '';
     const host = rawHost !== '' ? rawHost : 'localhost';
     const isHost = host.toLowerCase() === 'localhost' || host === '127.0.0.1';
@@ -78,7 +79,7 @@ export class NetworkManager {
 
     this.ws.onopen = () => {
       console.log('[NetworkManager] Connecté !');
-      this.send({ type: 'CLIENT_JOIN', payload: { playerName, isHost } });
+      this.send({ type: 'CLIENT_JOIN', payload: { playerName, isHost, ...(dev ? { dev } : {}) } });
     };
 
     this.ws.onmessage = (event: MessageEvent) => {
