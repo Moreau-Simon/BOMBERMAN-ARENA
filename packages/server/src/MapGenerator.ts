@@ -13,6 +13,7 @@ import {
   MAP_HEIGHT,
   DESTRUCTIBLE_DENSITY,
   REINFORCED_CRATE_CHANCE,
+  SPECIAL_CRATE_SPREAD,
   drawBonus,
   SPECIAL_BONUS_BY_THEME,
 } from '@bomberman-arena/shared';
@@ -75,7 +76,7 @@ export function generateCrateStates(
   }
   if (cells.length === 0) return [];
 
-  const specialIndex = Math.min(cells.length - 1, Math.floor(random() * cells.length));
+  const specialIndex = pickSpecialIndex(cells, random);
   const bonusCells = new Set<string>([cellKey(cells[specialIndex].x, cells[specialIndex].y)]);
   const crates: CrateState[] = new Array(cells.length);
 
@@ -102,6 +103,25 @@ export function generateCrateStates(
   }
 
   return crates;
+}
+
+/**
+ * Tire la caisse unique parmi toutes les caisses, avec une probabilité qui
+ * décroît avec la distance au centre de la carte (loi gaussienne) :
+ * le joueur n'a jamais à traverser toute la carte pour l'atteindre.
+ */
+function pickSpecialIndex(cells: Array<{ x: number; y: number }>, random: () => number): number {
+  const cx = (MAP_WIDTH - 1) / 2;
+  const cy = (MAP_HEIGHT - 1) / 2;
+  const weights = cells.map(
+    (c) => Math.exp(-((c.x - cx) ** 2 + (c.y - cy) ** 2) / (2 * SPECIAL_CRATE_SPREAD ** 2))
+  );
+  let draw = random() * weights.reduce((sum, w) => sum + w, 0);
+  for (let i = 0; i < weights.length; i++) {
+    draw -= weights[i];
+    if (draw < 0) return i;
+  }
+  return weights.length - 1;
 }
 
 function createCrate(

@@ -47,6 +47,31 @@
           <label for="serverIp">IP SERVEUR</label>
           <input type="text" id="serverIp" placeholder="localhost" value="localhost" autocomplete="off">
         </div>
+
+        <!-- Mode développeur : partie personnalisée (carte et personnage au choix) -->
+        <label class="dev-toggle" for="devMode">
+          <input type="checkbox" id="devMode">
+          <span>MODE DÉVELOPPEUR</span>
+        </label>
+        <div id="dev-panel" class="dev-panel" hidden>
+          <div class="config-field">
+            <label for="devTheme">CARTE</label>
+            <select id="devTheme">
+              <option value="">ALÉATOIRE</option>
+              <option value="CAMPAGNE">CAMPAGNE</option>
+              <option value="URBAN">URBAIN</option>
+            </select>
+          </div>
+          <div class="config-field">
+            <label for="devCharacter">PERSONNAGE</label>
+            <select id="devCharacter">
+              <option value="">ALÉATOIRE</option>
+              <option value="HOMME">HOMME (FERMIER / MANIFESTANT)</option>
+              <option value="FEMME">FEMME (FERMIÈRE / MANIFESTANTE)</option>
+            </select>
+          </div>
+          <p class="dev-hint">La carte n'est imposée que si vous hébergez la partie (IP localhost).</p>
+        </div>
       </div>
 
       <div class="lobby-buttons-wrapper">

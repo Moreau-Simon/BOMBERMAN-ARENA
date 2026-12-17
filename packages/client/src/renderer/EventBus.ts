@@ -41,7 +41,7 @@ export interface EventMap {
   'game:spectate': void;
 
   // ─── Événements UI ────────────────────────────────────────────
-  'ui:play': { playerName: string; serverIp?: string };
+  'ui:play': { playerName: string; serverIp?: string; dev?: import('@bomberman-arena/shared').DevOptions };
   'ui:show_game': void;
   // ─── Événements lobby ────────────────────────────────────────
   'lobby:ready': void;

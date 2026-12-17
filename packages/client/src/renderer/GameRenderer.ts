@@ -14,7 +14,7 @@
  */
 
 import { EventBus } from './EventBus';
-import { GameState, CellType, MAP_WIDTH, MAP_HEIGHT, TILE_SIZE, EXPLOSION_DURATION_TICKS } from '@bomberman-arena/shared';
+import { GameState, CellType, CharacterGender, MAP_WIDTH, MAP_HEIGHT, TILE_SIZE, EXPLOSION_DURATION_TICKS } from '@bomberman-arena/shared';
 import * as path from 'path';
 import * as fs from 'fs';
 
@@ -28,7 +28,7 @@ const ASSETS_DIR = path.resolve(__dirname, '..', '..', '..', '..', 'assets');
  * ET ajouter ici l'entrée + le fichier PNG dans assets/maps/.
  */
 const THEME_TILESETS: Record<string, string> = {
-  URBAN:       path.join(ASSETS_DIR, 'maps', 'urbain.png'),
+  URBAN:       path.join(ASSETS_DIR, 'maps', 'urbain_emeutes.png'),
   CAMPAGNE: path.join(ASSETS_DIR, 'maps', 'campagne.png'),
   // FUTURE: FOREST: path.join(ASSETS_DIR, 'maps', 'forest.png'),
 };
@@ -41,6 +41,7 @@ const THEME_TILESETS: Record<string, string> = {
  */
 const THEME_ARENAS: Record<string, { x: number; y: number; pitch: number }> = {
   CAMPAGNE: { x: 99, y: 55, pitch: 45 },
+  URBAN:    { x: 99, y: 54, pitch: 45 },
 };
 
 
@@ -85,50 +86,35 @@ const MAP_TILES: Record<string, SrcRect> = {
   DESTRUCTIBLE:   { x: 17, y: 209, w: 16, h: 16 },
 };
 
-// ─── Coordonnées du Bomberman blanc dans bomberman.png ──────────────
+// ─── Personnages (assets/mobs/<perso>.png) ──────────────────────────
 //
-// Analyse pixel-par-pixel du spritesheet "Playable Characters - Bomberman-2".
-// Image : 347×304 px, fond transparent (alpha = 0).
-//
-// Les frames du Bomberman blanc sont en haut à gauche.
-// L'espacement horizontal est IRRÉGULIER (13-15 px par frame avec des
-// gaps de 2-3 px). On utilise donc un tableau de positions X fixes.
-//
-// 3 rangées d'animation de marche (idle = frame 0 de DOWN) :
-//   Rangée 0 (y=10..30) : Marche vers le BAS    — 3 frames utiles
-//   Rangée 1 (y=35..55) : Marche vers le HAUT   — 3 frames utiles
-//   Rangée 2 (y=60..80) : Marche vers la GAUCHE — 3 frames utiles
-//   (Pour la DROITE, on utilise GAUCHE + flip horizontal)
+// 4 personnages : fermier / fermière (thème CAMPAGNE) et manifestant /
+// manifestante (thème URBAN). Chaque planche fait 3 colonnes (frames de marche)
+// x 3 lignes (BAS, HAUT, GAUCHE) de cellules 23x31 ; la droite est la ligne
+// GAUCHE retournée horizontalement.
 // ────────────────────────────────────────────────────────────────────
 
-/** Hauteur d'une frame (pixels source) — identique pour toutes les directions */
-const CHAR_FRAME_H = 21;
+const CHAR_CELL_W = 23;
+const CHAR_CELL_H = 31;
 
 /** Nombre de frames d'animation par direction (marche cyclique) */
 const CHAR_FRAMES_PER_DIR = 3;
 
-/**
- * Position X et largeur de chaque frame dans le spritesheet.
- * Détectées par analyse automatique des colonnes non-transparentes.
- * Les frames 0, 1, 2 sont les 3 poses de marche du Bomberman blanc.
- */
-const CHAR_FRAMES_X: { x: number; w: number }[] = [
-  { x: 6,  w: 15 },   // Frame 0 : pose neutre / idle
-  { x: 23, w: 14 },   // Frame 1 : pied gauche avancé
-  { x: 40, w: 15 },   // Frame 2 : pied droit avancé
-];
+/** Ligne de chaque direction dans la planche */
+const CHAR_DIR_ROW: Record<string, number> = { DOWN: 0, UP: 1, LEFT: 2, RIGHT: 2 };
 
-/** Y de départ de chaque direction dans le spritesheet */
-const CHAR_DIR_Y: Record<string, number> = {
-  DOWN:  10,    // Rangée 0 : marche vers le BAS
-  UP:    35,    // Rangée 1 : marche vers le HAUT
-  LEFT:  60,    // Rangée 2 : marche vers la GAUCHE
-  RIGHT: 60,    // Même rangée que LEFT (flip horizontal appliqué au rendu)
+/** Taille de rendu du personnage sur le canvas (upscale x2 du pixel art) */
+const CHAR_RENDER_W = CHAR_CELL_W * 2;
+const CHAR_RENDER_H = CHAR_CELL_H * 2;
+
+/** Fichier de planche selon le thème et le personnage attribué. */
+const CHARACTER_SHEETS: Record<string, Record<CharacterGender, string>> = {
+  CAMPAGNE: { HOMME: 'fermier-homme.png', FEMME: 'fermier-femme.png' },
+  URBAN:    { HOMME: 'manifestant-homme.png', FEMME: 'manifestant-femme.png' },
 };
 
-/** Taille de rendu du personnage sur le canvas (upscale pixel art) */
-const CHAR_RENDER_W = 42;
-const CHAR_RENDER_H = 58;
+/** Couleur d'anneau au sol par emplacement de joueur (distingue deux persos identiques). */
+const PLAYER_SLOT_COLORS = ['#3498ff', '#ff4757', '#2ed573', '#ffd32a'];
 
 // ─── Coordonnées des bombes dans items-effects.png ──────────────────
 //
@@ -167,11 +153,56 @@ const POUBELLE_FRAMES: SrcRect[] = [
   { x: 337, y: 60, w: 46, h: 31 }, // 6: tas de débris au sol
 ];
 
+// ─── Bottes de foin (assets/blocks/botte-foin.png) ───────────────────
+// Planche de 6 colonnes x 3 lignes de cases 48x48.
+//   Lignes   : 0 = classique (1 PV), 1 = avec bonus (2 PV), 2 = unique (3 PV)
+//   Colonnes : 0 intacte, 1 abîmée, 2 très abîmée (états de repos),
+//              3-4 éclatement, 5 tas de paille (animation finale)
+// L'animation de disparition est répartie sur les PV : chaque coup fait
+// passer la botte à l'état de repos suivant, le dernier joue l'éclatement.
+const HAY_BURST_FRAMES = [3, 4, 5];
+const HAY_BURST_FRAME_MS = [130, 130, 200];
+const HAY_BURST_TOTAL_MS = 460;
+const HAY_HIT_MS = 320;
+
+/** Colonne de repos d'une botte selon ses PV restants. */
+function hayRestFrame(maxHp: number, hp: number): number {
+  if (maxHp <= 1) return 0;
+  if (maxHp === 2) return hp <= 1 ? 2 : 0;
+  return hp >= 3 ? 0 : hp === 2 ? 1 : 2;
+}
+
+const HAY_DEBRIS_COLORS = ['#f1cd5a', '#fae388', '#c48d28'];
+
+// ─── Poubelles urbaines : mêmes règles que les bottes ─────────────────
+// Les 7 frames de POUBELLE_FRAMES sont réparties sur les PV :
+//   0 intacte · 1-3 en feu (debout) · 4-6 renversée et fumante (fin)
+//   Classique (1 PV) : frames 1 → 6 d'un coup
+//   Avec bonus (2 PV) : coup 1 = en feu (1-3), coup 2 = renversée (4-6)
+//   Unique (3 PV)     : coup 1 = feu naissant, coup 2 = grand feu, coup 3 = renversée
+// Les poubelles avec bonus et unique restent vertes mais portent un discret
+// ruban autour du bac (rouge ; jaune + trèfle), comme les ficelles des bottes.
+const POUBELLE_DEBRIS_COLORS = ['#6b7280', '#e5e7eb', '#f59e0b', '#ef4444'];
+const POUBELLE_FALL_FRAME_MS = 150;
+
+/** Frame de repos d'une poubelle debout, selon ses PV restants (animée quand elle brûle). */
+function poubelleRestFrame(maxHp: number, hp: number, now: number): number {
+  if (maxHp <= 1 || hp >= maxHp) return 0;
+  if (maxHp === 2) return 1 + (Math.floor(now / 150) % 3);
+  return hp === 2 ? 1 + (Math.floor(now / 200) % 2) : 2 + (Math.floor(now / 130) % 2);
+}
+
+interface CrateTrack { hp: number; maxHp: number; hitAt: number }
+interface CrateGhost { x: number; y: number; maxHp: number; startedAt: number }
+
 // ─── Dimensions du canvas avec bordures ────────────────────────────
-const CANVAS_W = (MAP_WIDTH + 2) * TILE_SIZE;   // 15 * 48 = 720
-const CANVAS_H = (MAP_HEIGHT + 2) * TILE_SIZE;  // 13 * 48 = 624
-const OFFSET_X = TILE_SIZE;  // Décalage X pour la bordure gauche
-const OFFSET_Y = TILE_SIZE;  // Décalage Y pour la bordure haute
+// Les cartes (800x600) sont affichées en entier, à l'échelle TILE_SIZE / pitch
+// (48/45) : 854 x 640. La zone jouable (13x11 cases de 48 px) commence en
+// (OFFSET_X, OFFSET_Y), ce qui laisse tout le décor visible autour.
+const CANVAS_W = 854;
+const CANVAS_H = 640;
+const OFFSET_X = 106;  // Décalage X de la première case jouable
+const OFFSET_Y = 58;   // Décalage Y de la première case jouable
 
 export class GameRenderer {
   private canvas: HTMLCanvasElement;
@@ -183,9 +214,15 @@ export class GameRenderer {
 
   // ─── Spritesheets ─────────────────────────────────────────────
   private mapImg!: HTMLImageElement;
-  /** Planche urbaine, utilisée pour les caisses des thèmes en mode fond de carte. */
-  private crateImg!: HTMLImageElement;
-  private charImg!: HTMLImageElement;
+  /** Planche des bottes de foin : caisses destructibles du thème campagne. */
+  private hayImg!: HTMLImageElement;
+  /** Suivi des PV de chaque caisse (clé "x,y") pour détecter les coups reçus. */
+  private crateTracks: Map<string, CrateTrack> = new Map();
+  /** Caisses (bottes, poubelles) détruites dont l'animation de disparition est en cours. */
+  private crateGhosts: CrateGhost[] = [];
+  private lastCrateTick = -1;
+  /** Planches de personnages, indexées par `${thème}_${personnage}`. */
+  private charImgs: Record<string, HTMLImageElement> = {};
   private effectsImg!: HTMLImageElement;
   private poubelleImg!: HTMLImageElement;
   private poubelleCanvas: HTMLCanvasElement | null = null;
@@ -211,8 +248,12 @@ export class GameRenderer {
 
     // Charger les spritesheets
     this.mapImg = this.loadImage(THEME_TILESETS['URBAN']);
-    this.crateImg = this.loadImage(THEME_TILESETS['URBAN']);
-    this.charImg = this.loadImage(path.join(ASSETS_DIR, 'mobs', 'bomberman.png'));
+    this.hayImg = this.loadImage(path.join(ASSETS_DIR, 'blocks', 'botte-foin.png'));
+    for (const [theme, sheets] of Object.entries(CHARACTER_SHEETS)) {
+      for (const [gender, file] of Object.entries(sheets)) {
+        this.charImgs[`${theme}_${gender}`] = this.loadImage(path.join(ASSETS_DIR, 'mobs', file));
+      }
+    }
     this.effectsImg = this.loadImage(path.join(ASSETS_DIR, 'effects', 'items-effects.png'));
     this.poubelleImg = this.loadImage(path.join(ASSETS_DIR, 'blocks', 'poubelle.png'), () => {
       this.preprocessPoubelleImage();
@@ -449,27 +490,21 @@ export class GameRenderer {
     const centerY = CANVAS_H / 2;
 
     // Si le sprite du personnage est chargé, on l'affiche animé en train de marcher
-    if (this.charImg && this.charImg.complete && this.charImg.naturalWidth > 0) {
-      const frameData = CHAR_FRAMES_X[this.animFrame % CHAR_FRAMES_X.length] || CHAR_FRAMES_X[0];
-      const srcX = frameData.x;
-      const srcY = CHAR_DIR_Y.DOWN;
-      const srcW = frameData.w;
-      const srcH = CHAR_FRAME_H;
-
+    const loadingImg = this.charImgs['CAMPAGNE_HOMME'];
+    if (loadingImg && loadingImg.complete && loadingImg.naturalWidth > 0) {
       // Ombre sous les pieds
       this.ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
       this.ctx.beginPath();
       this.ctx.ellipse(centerX, centerY - 15, 24, 8, 0, 0, Math.PI * 2);
       this.ctx.fill();
 
-      // Dessiner Bomberman animé (taille mise en valeur)
       const scale = 1.3;
       const drawW = CHAR_RENDER_W * scale;
       const drawH = CHAR_RENDER_H * scale;
 
       this.drawSprite(
-        this.charImg,
-        { x: srcX, y: srcY, w: srcW, h: srcH },
+        loadingImg,
+        { x: (this.animFrame % CHAR_FRAMES_PER_DIR) * CHAR_CELL_W, y: 0, w: CHAR_CELL_W, h: CHAR_CELL_H },
         centerX - drawW / 2,
         centerY - drawH - 10,
         drawW,
@@ -565,24 +600,171 @@ export class GameRenderer {
     this.ctx.drawImage(img, dx, dy, img.naturalWidth * scale, img.naturalHeight * scale);
 
     // Les caisses ne sont pas peintes dans l'image : elles sont posées par-dessus
+    // (poubelles animées en urbain, bottes de foin en campagne)
+    const isUrban = this.currentTheme === 'URBAN';
+    this.syncCrates();
+    const crates = this.currentState?.crates;
     for (let y = 0; y < MAP_HEIGHT; y++) {
       for (let x = 0; x < MAP_WIDTH; x++) {
         if (map[y][x] !== 2) continue;
-        this.drawSprite(
-          this.crateImg,
-          MAP_TILES.DESTRUCTIBLE,
-          OFFSET_X + x * TILE_SIZE,
-          OFFSET_Y + y * TILE_SIZE,
-        );
+        const destX = OFFSET_X + x * TILE_SIZE;
+        const destY = OFFSET_Y + y * TILE_SIZE;
+        const crate = crates?.find((c: any) => c.x === x && c.y === y);
+        if (isUrban) {
+          this.drawPoubelle(destX, destY, crate);
+        } else {
+          this.drawHay(destX, destY, crate);
+        }
       }
     }
+
+    this.drawCrateGhosts();
   }
 
   /**
-   * Dessine une poubelle urbaine selon son état (intacte, en feu, au sol, ou transition de destruction).
+   * Compare les PV des bottes à ceux de l'image précédente : un PV perdu
+   * déclenche l'animation de coup, une botte disparue déclenche son éclatement.
+   * Le suivi est réinitialisé quand une nouvelle manche démarre.
+   */
+  private syncCrates(): void {
+    const state = this.currentState;
+    if (!state) return;
+    const now = Date.now();
+    const crates = state.crates ?? [];
+
+    let reset = state.tick < this.lastCrateTick;
+    this.lastCrateTick = state.tick;
+    for (const crate of crates) {
+      const t = this.crateTracks.get(`${crate.x},${crate.y}`);
+      if (t && (crate.hp > t.hp || crate.maxHp !== t.maxHp)) reset = true;
+      if (!t && this.crateTracks.size > 0) reset = true;
+    }
+    if (reset) {
+      this.crateTracks.clear();
+      this.crateGhosts = [];
+    }
+
+    const present = new Set<string>();
+    for (const crate of crates) {
+      const key = `${crate.x},${crate.y}`;
+      present.add(key);
+      const t = this.crateTracks.get(key);
+      if (!t) {
+        this.crateTracks.set(key, { hp: crate.hp, maxHp: crate.maxHp, hitAt: 0 });
+      } else if (crate.hp < t.hp) {
+        t.hp = crate.hp;
+        t.hitAt = now;
+      }
+    }
+    for (const [key, t] of this.crateTracks) {
+      if (present.has(key)) continue;
+      const [x, y] = key.split(',').map(Number);
+      this.crateGhosts.push({ x, y, maxHp: t.maxHp, startedAt: now });
+      this.crateTracks.delete(key);
+    }
+    this.crateGhosts = this.crateGhosts.filter((g) => now - g.startedAt < HAY_BURST_TOTAL_MS);
+  }
+
+  /** Dessine une botte debout : état de repos selon ses PV, avec secousse après un coup. */
+  private drawHay(destX: number, destY: number, crate?: any): void {
+    if (!this.hayImg.complete || !this.hayImg.naturalWidth) return;
+    const maxHp = crate?.maxHp ?? 1;
+    const hp = crate?.hp ?? maxHp;
+    const track = crate ? this.crateTracks.get(`${crate.x},${crate.y}`) : undefined;
+    const age = track?.hitAt ? Date.now() - track.hitAt : Infinity;
+
+    const shake = age < HAY_HIT_MS ? Math.round(Math.sin(age / 18) * 3 * (1 - age / HAY_HIT_MS)) : 0;
+    const row = Math.min(Math.max(maxHp, 1), 3) - 1;
+    this.ctx.drawImage(
+      this.hayImg,
+      hayRestFrame(maxHp, hp) * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE,
+      destX + shake, destY, TILE_SIZE, TILE_SIZE,
+    );
+    if (age < HAY_HIT_MS) this.drawDebris(destX, destY, age, 7, crate.x * 7 + crate.y, HAY_DEBRIS_COLORS);
+  }
+
+  /** Dessine l'animation de disparition des caisses détruites (botte ou poubelle selon le thème). */
+  private drawCrateGhosts(): void {
+    const now = Date.now();
+    const urban = this.currentTheme === 'URBAN';
+    for (const g of this.crateGhosts) {
+      const age = now - g.startedAt;
+      const destX = OFFSET_X + g.x * TILE_SIZE;
+      const destY = OFFSET_Y + g.y * TILE_SIZE;
+      if (urban) {
+        this.drawPoubelleGhost(destX, destY, g, age);
+        continue;
+      }
+      if (!this.hayImg.complete || !this.hayImg.naturalWidth) continue;
+      let acc = 0;
+      let idx = HAY_BURST_FRAMES.length - 1;
+      for (let i = 0; i < HAY_BURST_FRAME_MS.length; i++) {
+        acc += HAY_BURST_FRAME_MS[i];
+        if (age < acc) { idx = i; break; }
+      }
+      const row = Math.min(Math.max(g.maxHp, 1), 3) - 1;
+      const fadeStart = HAY_BURST_TOTAL_MS - HAY_BURST_FRAME_MS[2];
+      this.ctx.save();
+      if (age > fadeStart) this.ctx.globalAlpha = Math.max(0, 1 - (age - fadeStart) / HAY_BURST_FRAME_MS[2]);
+      this.ctx.drawImage(
+        this.hayImg,
+        HAY_BURST_FRAMES[idx] * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE,
+        destX, destY, TILE_SIZE, TILE_SIZE,
+      );
+      this.ctx.restore();
+      this.drawDebris(destX, destY, age, 14, g.x * 7 + g.y, HAY_DEBRIS_COLORS);
+    }
+  }
+
+  /** Brins de paille ou déchets projetés (déterministes selon la case) après un coup ou l'éclatement. */
+  private drawDebris(
+    destX: number, destY: number, age: number, count: number, seed: number, colors: string[],
+  ): void {
+    const life = HAY_BURST_TOTAL_MS;
+    if (age >= life) return;
+    this.ctx.save();
+    this.ctx.globalAlpha = 1 - age / life;
+    for (let i = 0; i < count; i++) {
+      const angle = (i + seed) * 2.4;
+      const speed = 0.05 + (((i * 37 + seed) % 10) / 10) * 0.08;
+      const px = destX + TILE_SIZE / 2 + Math.cos(angle) * speed * age * 3;
+      const py = destY + TILE_SIZE / 2 - 6 + Math.sin(angle) * speed * age * 1.6 + age * age * 0.00035;
+      this.ctx.fillStyle = colors[i % colors.length];
+      this.ctx.fillRect(Math.round(px), Math.round(py), 4, 2);
+    }
+    this.ctx.restore();
+  }
+
+  /**
+   * Dessine une poubelle debout : état de repos selon ses PV, secousse après un coup,
+   * couleur et emblème selon son type (classique, avec bonus, unique).
    * Parfaitement centrée horizontalement sur la case 48x48 et posée au sol.
    */
   private drawPoubelle(destX: number, destY: number, crate?: any): void {
+    const maxHp = crate?.maxHp ?? 1;
+    const hp = crate?.hp ?? maxHp;
+    const track = crate ? this.crateTracks.get(`${crate.x},${crate.y}`) : undefined;
+    const age = track?.hitAt ? Date.now() - track.hitAt : Infinity;
+    const shake = age < HAY_HIT_MS ? Math.round(Math.sin(age / 18) * 3 * (1 - age / HAY_HIT_MS)) : 0;
+
+    this.drawPoubelleFrame(destX + shake, destY, poubelleRestFrame(maxHp, hp, Date.now()), maxHp, 1);
+    if (age < HAY_HIT_MS) this.drawDebris(destX, destY, age, 7, crate.x * 7 + crate.y, POUBELLE_DEBRIS_COLORS);
+  }
+
+  /** Animation de disparition : feu puis chute (classique), ou seulement la chute (2 et 3 PV). */
+  private drawPoubelleGhost(destX: number, destY: number, g: CrateGhost, age: number): void {
+    const firstFrame = g.maxHp <= 1 ? 1 : 4;
+    const frames = POUBELLE_FRAMES.length - firstFrame;
+    const frameMs = g.maxHp <= 1 ? HAY_BURST_TOTAL_MS / frames : POUBELLE_FALL_FRAME_MS;
+    const total = frameMs * frames;
+    if (age >= total) return;
+    const idx = firstFrame + Math.min(frames - 1, Math.floor(age / frameMs));
+    const fade = Math.min(1, (total - age) / 120);
+    this.drawPoubelleFrame(destX, destY, idx, g.maxHp, fade);
+    this.drawDebris(destX, destY, age, 12, g.x * 7 + g.y, POUBELLE_DEBRIS_COLORS);
+  }
+
+  private drawPoubelleFrame(destX: number, destY: number, frameIndex: number, maxHp: number, alpha: number): void {
     const imgSource: CanvasImageSource = this.poubelleCanvas || this.poubelleImg;
     if (!imgSource) {
       this.ctx.fillStyle = '#5a6a5a';
@@ -590,44 +772,61 @@ export class GameRenderer {
       return;
     }
 
-    let frameIndex = 0;
-    if (crate) {
-      if (crate.animState === 'BURNING') {
-        frameIndex = 1 + (Math.floor(Date.now() / 150) % 3);
-      } else if (crate.animState === 'GROUND') {
-        frameIndex = 4 + (Math.floor(Date.now() / 180) % 3);
-      } else if (crate.animState === 'DESTROYING') {
-        const elapsed = Date.now() - (crate.stateChangedAt || Date.now());
-        const progress = Math.min(1, Math.max(0, elapsed / 450));
-        frameIndex = Math.min(6, 1 + Math.floor(progress * 6));
-      } else {
-        frameIndex = 0;
-      }
-    }
-
     frameIndex = Math.min(Math.max(0, frameIndex), POUBELLE_FRAMES.length - 1);
     const frame = POUBELLE_FRAMES[frameIndex];
-
-    // Dimensions réelles du sprite pixel art
-    const drawW = frame.w;
-    const drawH = frame.h;
-
-    // Centrage horizontal parfait sur la case 48x48
-    const drawX = destX + Math.round((TILE_SIZE - drawW) / 2);
-    // Alignement au bas de la case pour reposer naturellement sur le sol
-    const drawY = destY + (TILE_SIZE - drawH) - 1;
+    const drawX = destX + Math.round((TILE_SIZE - frame.w) / 2);
+    const drawY = destY + (TILE_SIZE - frame.h) - 1;
 
     try {
-      this.ctx.drawImage(
-        imgSource,
-        frame.x, frame.y, frame.w, frame.h,
-        drawX, drawY, drawW, drawH,
-      );
+      this.ctx.save();
+      this.ctx.globalAlpha = alpha;
+      this.ctx.drawImage(imgSource, frame.x, frame.y, frame.w, frame.h, drawX, drawY, frame.w, frame.h);
+      this.ctx.restore();
     } catch {
-      // Fallback si l'image n'est pas encore prête
+      this.ctx.restore();
       this.ctx.fillStyle = '#5a6a5a';
       this.ctx.fillRect(destX + 8, destY + 6, TILE_SIZE - 16, TILE_SIZE - 10);
+      return;
     }
+
+    // Accents discrets : uniquement sur la poubelle debout (frames 0 à 3)
+    if (maxHp >= 2 && frameIndex <= 3) {
+      this.drawPoubelleAccents(drawX, drawY, frame.w, maxHp, alpha);
+    }
+  }
+
+  /**
+   * Ruban fin autour du bac : rouge (avec bonus) ou jaune avec un petit trèfle
+   * blanc (unique), plus une étincelle qui scintille de temps en temps.
+   */
+  private drawPoubelleAccents(drawX: number, drawY: number, w: number, maxHp: number, alpha: number): void {
+    const x0 = drawX + 7;
+    const width = Math.max(10, w - 14);
+    this.ctx.save();
+    this.ctx.globalAlpha = alpha;
+    if (maxHp >= 3) {
+      this.ctx.fillStyle = '#f2c230';
+      this.ctx.fillRect(x0, drawY + 25, width, 2);
+      this.ctx.fillRect(x0, drawY + 34, width, 2);
+      this.ctx.fillStyle = '#ffffff';
+      const cx = drawX + Math.round(w / 2);
+      this.ctx.fillRect(cx - 1, drawY + 29, 3, 3);
+      this.ctx.fillRect(cx, drawY + 28, 1, 5);
+      this.ctx.fillRect(cx - 2, drawY + 30, 5, 1);
+    } else {
+      this.ctx.fillStyle = '#c93a3a';
+      this.ctx.fillRect(x0, drawY + 27, width, 2);
+    }
+    this.ctx.restore();
+    if (Math.floor(Date.now() / 450) % 4 === 0) {
+      this.drawSparkle(drawX + w - 5, drawY + 22, maxHp >= 3 ? '#fff6a8' : '#ffffff');
+    }
+  }
+
+  private drawSparkle(x: number, y: number, color: string): void {
+    this.ctx.fillStyle = color;
+    this.ctx.fillRect(x, y - 1, 1, 3);
+    this.ctx.fillRect(x - 1, y, 3, 1);
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -661,12 +860,9 @@ export class GameRenderer {
       const direction = player.direction || 'DOWN';
       const flipH = direction === 'RIGHT';
 
-      // Frame source dans le spritesheet
-      const frameData = CHAR_FRAMES_X[frame % CHAR_FRAMES_X.length] || CHAR_FRAMES_X[0];
-      const srcX = frameData.x;
-      const srcY = CHAR_DIR_Y[direction] || CHAR_DIR_Y.DOWN;
-      const srcW = frameData.w;
-      const srcH = CHAR_FRAME_H;
+      // Personnage attribué (aléatoire côté serveur) selon le thème de la carte
+      const gender: CharacterGender = player.character ?? (i % 2 === 0 ? 'HOMME' : 'FEMME');
+      const charImg = this.charImgs[`${this.currentTheme in CHARACTER_SHEETS ? this.currentTheme : 'URBAN'}_${gender}`];
 
       // pixelX et pixelY sont au centre de la hitbox du joueur
       const pixelX = OFFSET_X + renderPos.x * TILE_SIZE;
@@ -677,9 +873,25 @@ export class GameRenderer {
       // Pieds posés au sol de la case (1px de marge sur le bas de la tuile)
       const destY = Math.round(pixelY + (TILE_SIZE / 2) - CHAR_RENDER_H - 1);
 
+      // Anneau coloré au sol : identifie le joueur même si deux persos sont identiques
+      this.ctx.save();
+      this.ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      this.ctx.beginPath();
+      this.ctx.ellipse(pixelX, destY + CHAR_RENDER_H - 3, 19, 7, 0, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.strokeStyle = PLAYER_SLOT_COLORS[i % PLAYER_SLOT_COLORS.length];
+      this.ctx.lineWidth = 3;
+      this.ctx.stroke();
+      this.ctx.restore();
+
       this.drawSprite(
-        this.charImg,
-        { x: srcX, y: srcY, w: srcW, h: srcH },
+        charImg,
+        {
+          x: frame % CHAR_FRAMES_PER_DIR * CHAR_CELL_W,
+          y: (CHAR_DIR_ROW[direction] ?? 0) * CHAR_CELL_H,
+          w: CHAR_CELL_W,
+          h: CHAR_CELL_H,
+        },
         destX, destY,
         CHAR_RENDER_W, CHAR_RENDER_H,
         flipH,

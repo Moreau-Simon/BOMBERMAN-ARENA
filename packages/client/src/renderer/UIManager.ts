@@ -12,7 +12,7 @@ import { MapCarousel } from './MapCarousel';
 import { DeathOverlay } from './DeathOverlay';
 import { SettingsMenu } from './SettingsMenu';
 import { BonusHud } from './BonusHud';
-import { MapTheme } from '@bomberman-arena/shared';
+import { MapTheme, CharacterGender, DevOptions } from '@bomberman-arena/shared';
 
 export class UIManager {
   private homeScreen:      HTMLElement;
@@ -76,6 +76,18 @@ export class UIManager {
     this.subscribeToEvents();
   }
 
+  /** Options du mode développeur, ou undefined si le mode est désactivé. */
+  private readDevOptions(): DevOptions | undefined {
+    const toggle = document.getElementById('devMode') as HTMLInputElement | null;
+    if (!toggle?.checked) return undefined;
+    const theme = (document.getElementById('devTheme') as HTMLSelectElement).value;
+    const character = (document.getElementById('devCharacter') as HTMLSelectElement).value;
+    return {
+      ...(theme ? { theme: theme as MapTheme } : {}),
+      ...(character ? { character: character as CharacterGender } : {}),
+    };
+  }
+
   // ── Écouteurs DOM ────────────────────────────────────────────────────
   private setupListeners(): void {
     // Bouton JOUER : accueil → écran de configuration (pseudo / IP)
@@ -87,10 +99,22 @@ export class UIManager {
       const name = this.playerNameInput.value.trim() || 'PLAYER';
       this.localPlayerName = name;
       localStorage.setItem('player_name', name);
-      console.log('[UIManager] Play → lobby, joueur =', name, 'isHost =', isLocalHost);
+      const dev = this.readDevOptions();
+      console.log('[UIManager] Play → lobby, joueur =', name, 'isHost =', isLocalHost, dev ? `dev=${JSON.stringify(dev)}` : '');
       this.showLobby(name, isLocalHost);
-      this.eventBus.emit('ui:play', { playerName: name, serverIp: ip });
+      this.eventBus.emit('ui:play', { playerName: name, serverIp: ip, ...(dev ? { dev } : {}) });
     };
+
+    // Mode développeur : affiche / masque les choix de carte et de personnage
+    const devToggle = document.getElementById('devMode') as HTMLInputElement;
+    const devPanel = document.getElementById('dev-panel')!;
+    const applyDevToggle = () => { devPanel.hidden = !devToggle.checked; };
+    try { devToggle.checked = localStorage.getItem('dev_mode') === '1'; } catch { /* stockage indisponible */ }
+    applyDevToggle();
+    devToggle.addEventListener('change', () => {
+      applyDevToggle();
+      try { localStorage.setItem('dev_mode', devToggle.checked ? '1' : '0'); } catch { /* ignoré */ }
+    });
 
     btnPlay.addEventListener('click', () => {
       this.homeScreen.style.display = 'none';

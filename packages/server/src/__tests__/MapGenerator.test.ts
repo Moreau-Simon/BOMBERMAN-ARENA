@@ -61,6 +61,29 @@ describe('MapGenerator', () => {
     expect(crates.find((crate) => crate.maxHp === 2)?.bonusId).toBe('CHAMPIGNON');
   });
 
+  it('place la caisse spéciale plutôt près du centre de la carte', () => {
+    const cx = (MAP_WIDTH - 1) / 2;
+    const cy = (MAP_HEIGHT - 1) / 2;
+    const dist = (c: { x: number; y: number }) => Math.hypot(c.x - cx, c.y - cy);
+
+    let specialSum = 0;
+    let allSum = 0;
+    let allCount = 0;
+    let far = 0;
+    const rounds = 400;
+    for (let i = 0; i < rounds; i++) {
+      const crates = generateCrateStates(generateMap(), 'CAMPAGNE');
+      const special = crates.find((crate) => crate.maxHp === 3)!;
+      specialSum += dist(special);
+      if (dist(special) > 5.5) far++;
+      for (const crate of crates) { allSum += dist(crate); allCount++; }
+    }
+
+    // Nettement plus proche du centre que la moyenne des caisses, et rarement vers les bords
+    expect(specialSum / rounds).toBeLessThan((allSum / allCount) - 1.2);
+    expect(far / rounds).toBeLessThan(0.1);
+  });
+
   it('ne place jamais deux caisses bonus côte à côte', () => {
     const crates = generateCrateStates(generateMap(1), 'CAMPAGNE', () => 0);
     const bonusCells = new Set(

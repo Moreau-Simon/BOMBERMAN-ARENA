@@ -14,6 +14,8 @@
 import {
   GameState,
   ClientMessage,
+  CharacterGender,
+  MapTheme,
 } from '@bomberman-arena/shared';
 import {
   TICK_RATE_MS,
@@ -51,6 +53,8 @@ export class GameEngine {
   private onTick: OnTickCallback | null = null;
   private lastWakeAt = 0;
   private accumulator = 0;
+  /** Carte imposée par le mode développeur (null = tirage aléatoire). */
+  private forcedTheme: MapTheme | null = null;
 
   constructor() {
     const round = createRoundMap('URBAN');
@@ -80,12 +84,17 @@ export class GameEngine {
    * @param isHost Indique si le joueur est l'hôte.
    * @returns L'ID du joueur, ou null si la partie est pleine.
    */
-  addPlayer(playerName: string, isHost: boolean = false): string | null {
-    const player = this.playerManager.addPlayer(playerName, isHost);
+  addPlayer(playerName: string, isHost: boolean = false, character?: CharacterGender): string | null {
+    const player = this.playerManager.addPlayer(playerName, isHost, character);
     if (!player) return null;
 
     this.state.players = this.playerManager.getAllPlayers();
     return player.id;
+  }
+
+  /** Impose la carte des prochaines manches (null pour revenir au tirage aléatoire). */
+  setForcedTheme(theme: MapTheme | null): void {
+    this.forcedTheme = theme;
   }
 
   /**
@@ -171,7 +180,7 @@ export class GameEngine {
     this.playerManager.clearReady();
     this.bombManager.clear();
 
-    const theme = randomTheme();
+    const theme = this.forcedTheme ?? randomTheme();
     const round = createRoundMap(theme);
 
     this.state = {
